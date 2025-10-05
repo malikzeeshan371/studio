@@ -1,11 +1,13 @@
 'use client';
 
-import { useAuth } from '@/hooks/use-auth';
+import { useUser } from '@/firebase';
+import { useAuthRole } from '@/hooks/use-auth-role';
 import PatientDashboard from '@/components/patient-dashboard';
 import DoctorDashboard from '@/components/doctor-dashboard';
 import AdminDashboard from '@/components/admin-dashboard';
 import { MainLayout } from '@/components/main-layout';
 import { Skeleton } from '@/components/ui/skeleton';
+import { Loader2 } from 'lucide-react';
 
 function DashboardSkeleton() {
   return (
@@ -20,11 +22,21 @@ function DashboardSkeleton() {
   );
 }
 
+function LoadingScreen() {
+    return (
+        <div className="h-screen w-screen flex flex-col items-center justify-center bg-background">
+            <Loader2 className="h-12 w-12 animate-spin text-primary" />
+            <p className="mt-4 text-muted-foreground">Initializing SmartReport...</p>
+        </div>
+    )
+}
+
 export default function Home() {
-  const { user, role, loading } = useAuth();
+  const { user, isUserLoading } = useUser();
+  const { role, isRoleLoading } = useAuthRole(user);
 
   const renderContent = () => {
-    if (loading || !user) {
+    if (isUserLoading || isRoleLoading || !user) {
       return <DashboardSkeleton />;
     }
 
@@ -36,9 +48,14 @@ export default function Home() {
       case 'patient':
         return <PatientDashboard patientId={user.uid} />;
       default:
-        return <DashboardSkeleton />;
+         // This can be a landing page or a default dashboard for signed-in users without a specific role yet.
+        return <PatientDashboard patientId={user.uid} />;
     }
   };
+
+  if (isUserLoading || isRoleLoading) {
+    return <LoadingScreen />;
+  }
 
   return <MainLayout user={user} role={role}>{renderContent()}</MainLayout>;
 }

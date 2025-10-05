@@ -1,8 +1,8 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { collection, onSnapshot, addDoc, updateDoc, doc, serverTimestamp } from 'firebase/firestore';
-import { db } from '@/lib/firebase';
+import { collection, doc, serverTimestamp, Timestamp } from 'firebase/firestore';
+import { useCollection, useFirestore, useMemoFirebase } from '@/firebase';
 import type { Hospital, Doctor, Report } from '@/lib/types';
 import { useToast } from '@/hooks/use-toast';
 import { useForm } from 'react-hook-form';
@@ -32,9 +32,11 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Calendar } from '@/components/ui/calendar';
 import { Textarea } from '@/components/ui/textarea';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Loader2, CalendarIcon, CheckCircle2, FileText, Bot } from 'lucide-react';
+import { Loader2, CalendarIcon, CheckCircle2, Bot } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { format } from 'date-fns';
+import { addDocumentNonBlocking, updateDocumentNonBlocking } from '@/firebase/non-blocking-updates';
+
 
 const appointmentSchema = z.object({
   patientName: z.string().min(1, 'Patient name is required'),
@@ -52,12 +54,17 @@ interface PatientDashboardProps {
 }
 
 const PatientDashboard: React.FC<PatientDashboardProps> = ({ patientId }) => {
-  const [hospitals, setHospitals] = useState<Hospital[]>([]);
-  const [doctors, setDoctors] = useState<Doctor[]>([]);
   const [filteredDoctors, setFilteredDoctors] = useState<Doctor[]>([]);
   const [activeReportId, setActiveReportId] = useState<string | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
   const { toast } = useToast();
+  const firestore = useFirestore();
+
+  const hospitalsQuery = useMemoFirebase(() => collection(firestore, 'hospitals'), [firestore]);
+  const { data: hospitals } = useCollection<Hospital>(hospitalsQuery);
+
+  const doctorsQuery = useMemoFirebase(() => collection(firestore, 'doctors'), [firestore]);
+  const { data: doctors } = useCollection<Doctor>(doctorsQuery);
 
   const appointmentForm = useForm<z.infer<typeof appointmentSchema>>({
     resolver: zodResolver(appointmentSchema),
@@ -70,20 +77,7 @@ const PatientDashboard: React.FC<PatientDashboardProps> = ({ patientId }) => {
   const selectedHospitalId = appointmentForm.watch('selectedHospital');
 
   useEffect(() => {
-    const unsubHospitals = onSnapshot(collection(db, 'hospitals'), (snapshot) => {
-      setHospitals(snapshot.docs.map(d => ({ id: d.id, ...d.data() } as Hospital)));
-    });
-    const unsubDoctors = onSnapshot(collection(db, 'doctors'), (snapshot) => {
-      setDoctors(snapshot.docs.map(d => ({ id: d.id, ...d.data() } as Doctor)));
-    });
-    return () => {
-      unsubHospitals();
-      unsubDoctors();
-    };
-  }, []);
-
-  useEffect(() => {
-    if (selectedHospitalId) {
+    if (selectedHospitalId && doctors) {
       setFilteredDoctors(doctors.filter(d => d.hospitalId === selectedHospitalId));
       appointmentForm.setValue('selectedDoctorId', '');
     } else {
@@ -92,6 +86,8 @@ const PatientDashboard: React.FC<PatientDashboardProps> = ({ patientId }) => {
   }, [selectedHospitalId, doctors, appointmentForm]);
 
   const onSaveAppointment = async (values: z.infer<typeof appointmentSchema>) => {
+    if(!hospitals || !doctors) return;
+
     const hospital = hospitals.find(h => h.id === values.selectedHospital);
     const doctor = doctors.find(d => d.id === values.selectedDoctorId);
 
@@ -101,20 +97,24 @@ const PatientDashboard: React.FC<PatientDashboardProps> = ({ patientId }) => {
     }
 
     try {
-      const docRef = await addDoc(collection(db, 'reports'), {
+      const docRef = await addDocumentNonBlocking(collection(firestore, 'reports'), {
         patientUserId: patientId,
         patientName: values.patientName,
         selectedHospital: hospital.name,
         selectedDoctorId: doctor.doctorId,
         doctorName: doctor.name,
-        appointmentDate: values.appointmentDate,
+        appointmentDate: Timestamp.fromDate(values.appointmentDate),
         uploadTimestamp: serverTimestamp(),
         originalReportText: '',
         aiSummary: null,
         status: 'Pending',
-      } as Omit<Report, 'id'>);
-      setActiveReportId(docRef.id);
-      toast({ title: 'Appointment Saved!', description: 'You can now upload your report.', className: "bg-green-100 border-green-300" });
+      } as Omit<Report, 'id' | 'uploadTimestamp'> & {uploadTimestamp: any}); // Omit id, uploadTimestamp is special
+      
+      if(docRef) {
+        setActiveReportId(docRef.id);
+        toast({ title: 'Appointment Saved!', description: 'You can now upload your report.', className: "bg-green-100 border-green-300" });
+      }
+
     } catch (error) {
       console.error('Error saving appointment: ', error);
       toast({ variant: 'destructive', title: 'Error', description: 'Failed to save appointment.' });
@@ -126,8 +126,8 @@ const PatientDashboard: React.FC<PatientDashboardProps> = ({ patientId }) => {
     setIsGenerating(true);
     try {
       // First, update Firestore with the raw text
-      const reportRef = doc(db, 'reports', activeReportId);
-      await updateDoc(reportRef, {
+      const reportRef = doc(firestore, 'reports', activeReportId);
+      await updateDocumentNonBlocking(reportRef, {
         originalReportText: values.originalReportText,
       });
 
@@ -135,7 +135,7 @@ const PatientDashboard: React.FC<PatientDashboardProps> = ({ patientId }) => {
       const aiSummary = await generateStructuredReport({ originalReportText: values.originalReportText });
 
       // Finally, update with the AI summary and set status to Completed
-      await updateDoc(reportRef, {
+      await updateDocumentNonBlocking(reportRef, {
         aiSummary,
         status: 'Completed',
       });
@@ -173,7 +173,7 @@ const PatientDashboard: React.FC<PatientDashboardProps> = ({ patientId }) => {
               <FormItem><FormLabel>Hospital</FormLabel>
                 <Select onValueChange={field.onChange} defaultValue={field.value}>
                   <FormControl><SelectTrigger><SelectValue placeholder="Select a hospital" /></SelectTrigger></FormControl>
-                  <SelectContent>{hospitals.map(h => <SelectItem key={h.id} value={h.id}>{h.name}</SelectItem>)}</SelectContent>
+                  <SelectContent>{hospitals?.map(h => <SelectItem key={h.id} value={h.id}>{h.name}</SelectItem>)}</SelectContent>
                 </Select><FormMessage />
               </FormItem>
             )} />

@@ -1,8 +1,8 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
-import { collection, query, where, onSnapshot } from 'firebase/firestore';
-import { db } from '@/lib/firebase';
+import React, { useState } from 'react';
+import { collection, query, where } from 'firebase/firestore';
+import { useCollection, useFirestore, useMemoFirebase } from '@/firebase';
 import type { Report } from '@/lib/types';
 import {
   Table,
@@ -29,22 +29,15 @@ interface DoctorDashboardProps {
 }
 
 const DoctorDashboard: React.FC<DoctorDashboardProps> = ({ doctorId }) => {
-  const [reports, setReports] = useState<Report[]>([]);
-  const [loading, setLoading] = useState(true);
   const [selectedReport, setSelectedReport] = useState<Report | null>(null);
+  const firestore = useFirestore();
 
-  useEffect(() => {
-    if (!doctorId) return;
-    setLoading(true);
-    const q = query(collection(db, 'reports'), where('selectedDoctorId', '==', doctorId));
-    const unsubscribe = onSnapshot(q, (snapshot) => {
-      const reportsData = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Report));
-      setReports(reportsData);
-      setLoading(false);
-    });
+  const reportsQuery = useMemoFirebase(() => {
+    if (!firestore || !doctorId) return null;
+    return query(collection(firestore, 'reports'), where('selectedDoctorId', '==', doctorId));
+  }, [firestore, doctorId]);
 
-    return () => unsubscribe();
-  }, [doctorId]);
+  const { data: reports, isLoading: loading } = useCollection<Report>(reportsQuery);
 
   return (
     <div className="container mx-auto p-4 sm:p-6 lg:p-8">
@@ -77,7 +70,7 @@ const DoctorDashboard: React.FC<DoctorDashboardProps> = ({ doctorId }) => {
                     <p className="mt-2 text-muted-foreground">Loading patient reports...</p>
                   </TableCell>
                 </TableRow>
-              ) : reports.length > 0 ? (
+              ) : reports && reports.length > 0 ? (
                 reports.map((report) => (
                   <TableRow key={report.id} className="cursor-pointer hover:bg-muted/50" onClick={() => setSelectedReport(report)}>
                     <TableCell className="font-medium flex items-center">

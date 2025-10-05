@@ -1,8 +1,9 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
-import { collection, onSnapshot, doc, addDoc, updateDoc, deleteDoc, serverTimestamp, getDocs, query, where, writeBatch } from 'firebase/firestore';
-import { db } from '@/lib/firebase';
+import React, { useState, useCallback } from 'react';
+import { collection, doc, addDoc, updateDoc, deleteDoc, getDocs, query, where, writeBatch } from 'firebase/firestore';
+import { useCollection, useFirestore, useMemoFirebase } from '@/firebase';
+
 import type { Hospital, Doctor, Report } from '@/lib/types';
 import { useToast } from '@/hooks/use-toast';
 import { useForm } from 'react-hook-form';
@@ -30,7 +31,6 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-  DialogTrigger,
 } from '@/components/ui/dialog';
 import {
   AlertDialog,
@@ -62,6 +62,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
 import { PlusCircle, Edit, Trash2, Loader2, Hospital as HospitalIcon, Stethoscope, FileText } from 'lucide-react';
 import { format } from 'date-fns';
+import { addDocumentNonBlocking, deleteDocumentNonBlocking, setDocumentNonBlocking, updateDocumentNonBlocking } from '@/firebase/non-blocking-updates';
 
 const hospitalSchema = z.object({
   name: z.string().min(1, 'Hospital name is required'),
@@ -76,34 +77,17 @@ const doctorSchema = z.object({
 });
 
 const AdminDashboard = () => {
-  const [hospitals, setHospitals] = useState<Hospital[]>([]);
-  const [doctors, setDoctors] = useState<Doctor[]>([]);
-  const [reports, setReports] = useState<Report[]>([]);
-  const [loading, setLoading] = useState({ hospitals: true, doctors: true, reports: true });
-  const { toast } = useToast();
+  const firestore = useFirestore();
 
-  useEffect(() => {
-    const unsubHospitals = onSnapshot(collection(db, 'hospitals'), (snapshot) => {
-      setHospitals(snapshot.docs.map(d => ({ id: d.id, ...d.data() } as Hospital)));
-      setLoading(prev => ({ ...prev, hospitals: false }));
-    });
+  const hospitalsQuery = useMemoFirebase(() => collection(firestore, 'hospitals'), [firestore]);
+  const { data: hospitals, isLoading: hospitalsLoading } = useCollection<Hospital>(hospitalsQuery);
 
-    const unsubDoctors = onSnapshot(collection(db, 'doctors'), (snapshot) => {
-      setDoctors(snapshot.docs.map(d => ({ id: d.id, ...d.data() } as Doctor)));
-      setLoading(prev => ({ ...prev, doctors: false }));
-    });
+  const doctorsQuery = useMemoFirebase(() => collection(firestore, 'doctors'), [firestore]);
+  const { data: doctors, isLoading: doctorsLoading } = useCollection<Doctor>(doctorsQuery);
 
-    const unsubReports = onSnapshot(collection(db, 'reports'), (snapshot) => {
-      setReports(snapshot.docs.map(d => ({ id: d.id, ...d.data() } as Report)));
-      setLoading(prev => ({ ...prev, reports: false }));
-    });
+  const reportsQuery = useMemoFirebase(() => collection(firestore, 'reports'), [firestore]);
+  const { data: reports, isLoading: reportsLoading } = useCollection<Report>(reportsQuery);
 
-    return () => {
-      unsubHospitals();
-      unsubDoctors();
-      unsubReports();
-    };
-  }, []);
 
   return (
     <div className="container mx-auto p-4 sm:p-6 lg:p-8">
@@ -115,13 +99,13 @@ const AdminDashboard = () => {
           <TabsTrigger value="reports"><FileText className="mr-2 h-4 w-4" />All Reports</TabsTrigger>
         </TabsList>
         <TabsContent value="hospitals">
-          <HospitalManagement hospitals={hospitals} loading={loading.hospitals} />
+          <HospitalManagement hospitals={hospitals || []} loading={hospitalsLoading} />
         </TabsContent>
         <TabsContent value="doctors">
-          <DoctorManagement doctors={doctors} hospitals={hospitals} loading={loading.doctors} />
+          <DoctorManagement doctors={doctors || []} hospitals={hospitals || []} loading={doctorsLoading} />
         </TabsContent>
         <TabsContent value="reports">
-          <AllReports reports={reports} loading={loading.reports} />
+          <AllReports reports={reports || []} loading={reportsLoading} />
         </TabsContent>
       </Tabs>
     </div>
@@ -134,6 +118,7 @@ const HospitalManagement = ({ hospitals, loading }: { hospitals: Hospital[]; loa
   const [isAlertOpen, setAlertOpen] = useState(false);
   const [selectedHospital, setSelectedHospital] = useState<Hospital | null>(null);
   const { toast } = useToast();
+  const firestore = useFirestore();
 
   const form = useForm<z.infer<typeof hospitalSchema>>({
     resolver: zodResolver(hospitalSchema),
@@ -154,23 +139,22 @@ const HospitalManagement = ({ hospitals, loading }: { hospitals: Hospital[]; loa
   const onSubmit = async (values: z.infer<typeof hospitalSchema>) => {
     try {
       if (selectedHospital) {
-        // Update existing hospital and cascade name change to doctors
-        const batch = writeBatch(db);
-        const hospitalRef = doc(db, 'hospitals', selectedHospital.id);
+        const hospitalRef = doc(firestore, 'hospitals', selectedHospital.id);
+        const batch = writeBatch(firestore);
         batch.update(hospitalRef, values);
 
         if (selectedHospital.name !== values.name) {
-            const doctorsQuery = query(collection(db, 'doctors'), where('hospitalId', '==', selectedHospital.id));
+            const doctorsQuery = query(collection(firestore, 'doctors'), where('hospitalId', '==', selectedHospital.id));
             const doctorsSnapshot = await getDocs(doctorsQuery);
             doctorsSnapshot.forEach(doctorDoc => {
-                const doctorRef = doc(db, 'doctors', doctorDoc.id);
+                const doctorRef = doc(firestore, 'doctors', doctorDoc.id);
                 batch.update(doctorRef, { hospitalName: values.name });
             });
         }
         await batch.commit();
         toast({ title: 'Success', description: 'Hospital updated successfully.' });
       } else {
-        await addDoc(collection(db, 'hospitals'), values);
+        addDocumentNonBlocking(collection(firestore, 'hospitals'), values);
         toast({ title: 'Success', description: 'Hospital added successfully.' });
       }
       setFormOpen(false);
@@ -180,16 +164,11 @@ const HospitalManagement = ({ hospitals, loading }: { hospitals: Hospital[]; loa
     }
   };
 
-  const handleDelete = async () => {
+  const handleDelete = () => {
     if (!selectedHospital) return;
-    try {
-      await deleteDoc(doc(db, 'hospitals', selectedHospital.id));
-      toast({ title: 'Success', description: 'Hospital deleted successfully.' });
-      setAlertOpen(false);
-    } catch (error) {
-       console.error('Error deleting hospital: ', error);
-       toast({ variant: 'destructive', title: 'Error', description: 'Failed to delete hospital.' });
-    }
+    deleteDocumentNonBlocking(doc(firestore, 'hospitals', selectedHospital.id));
+    toast({ title: 'Success', description: 'Hospital deleted successfully.' });
+    setAlertOpen(false);
   };
 
   return (
@@ -287,6 +266,7 @@ const DoctorManagement = ({ doctors, hospitals, loading }: { doctors: Doctor[]; 
     const [isAlertOpen, setAlertOpen] = useState(false);
     const [selectedDoctor, setSelectedDoctor] = useState<Doctor | null>(null);
     const { toast } = useToast();
+    const firestore = useFirestore();
   
     const form = useForm<z.infer<typeof doctorSchema>>({
       resolver: zodResolver(doctorSchema),
@@ -314,10 +294,10 @@ const DoctorManagement = ({ doctors, hospitals, loading }: { doctors: Doctor[]; 
 
       try {
         if (selectedDoctor) {
-          await updateDoc(doc(db, 'doctors', selectedDoctor.id), doctorData);
+          updateDocumentNonBlocking(doc(firestore, 'doctors', selectedDoctor.id), doctorData);
           toast({ title: 'Success', description: 'Doctor updated successfully.' });
         } else {
-          await addDoc(collection(db, 'doctors'), doctorData);
+          addDocumentNonBlocking(collection(firestore, 'doctors'), doctorData);
           toast({ title: 'Success', description: 'Doctor added successfully.' });
         }
         setFormOpen(false);
@@ -327,16 +307,11 @@ const DoctorManagement = ({ doctors, hospitals, loading }: { doctors: Doctor[]; 
       }
     };
   
-    const handleDelete = async () => {
+    const handleDelete = () => {
         if (!selectedDoctor) return;
-        try {
-          await deleteDoc(doc(db, 'doctors', selectedDoctor.id));
-          toast({ title: 'Success', description: 'Doctor deleted successfully.' });
-          setAlertOpen(false);
-        } catch (error) {
-           console.error('Error deleting doctor: ', error);
-           toast({ variant: 'destructive', title: 'Error', description: 'Failed to delete doctor.' });
-        }
+        deleteDocumentNonBlocking(doc(firestore, 'doctors', selectedDoctor.id));
+        toast({ title: 'Success', description: 'Doctor deleted successfully.' });
+        setAlertOpen(false);
     };
   
     return (

@@ -12,9 +12,10 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Icons } from '@/components/icons';
-import { useAuth } from '@/hooks/use-auth';
+import { useAuth } from '@/firebase';
 import type { User } from 'firebase/auth';
 import { LogOut, User as UserIcon } from 'lucide-react';
+import { signOut } from 'firebase/auth';
 
 interface MainLayoutProps {
   children: React.ReactNode;
@@ -23,8 +24,12 @@ interface MainLayoutProps {
 }
 
 export function MainLayout({ children, user, role }: MainLayoutProps) {
-  const { signOut } = useAuth();
+  const auth = useAuth();
   
+  const handleSignOut = async () => {
+    await signOut(auth);
+  };
+
   const getInitials = (name?: string | null) => {
     if (!name) return 'U';
     return name.split(' ').map(n => n[0]).join('').substring(0,2).toUpperCase();
@@ -65,7 +70,7 @@ export function MainLayout({ children, user, role }: MainLayoutProps) {
                     </div>
                   </DropdownMenuLabel>
                   <DropdownMenuSeparator />
-                  <DropdownMenuItem onClick={signOut}>
+                  <DropdownMenuItem onClick={handleSignOut}>
                     <LogOut className="mr-2 h-4 w-4" />
                     <span>Log out</span>
                   </DropdownMenuItem>
