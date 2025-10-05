@@ -6,12 +6,12 @@ import { getFirestore } from 'firebase/firestore';
 // You can find this in your Firebase project settings.
 // It's highly recommended to store this configuration in environment variables.
 const firebaseConfig = {
-  apiKey: "your-api-key",
-  authDomain: "your-auth-domain",
-  projectId: "your-project-id",
-  storageBucket: "your-storage-bucket",
-  messagingSenderId: "your-messaging-sender-id",
-  appId: "your-app-id"
+  "projectId": "studio-5842642188-c3588",
+  "appId": "1:1038038354891:web:23a68c6dc193789d08c44e",
+  "apiKey": "AIzaSyCFbJSN6ALz9--IgR_RxS4qpzFchk4mmnM",
+  "authDomain": "studio-5842642188-c3588.firebaseapp.com",
+  "measurementId": "",
+  "messagingSenderId": "1038038354891"
 };
 
 
