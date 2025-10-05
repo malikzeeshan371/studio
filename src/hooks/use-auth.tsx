@@ -11,6 +11,8 @@ import { onAuthStateChanged, signInAnonymously, signOut as firebaseSignOut, type
 import { auth, db } from '@/lib/firebase';
 import { doc, getDoc } from 'firebase/firestore';
 import { Loader2 } from 'lucide-react';
+import { errorEmitter } from '@/firebase/error-emitter';
+import { FirestorePermissionError } from '@/firebase/errors';
 
 const ADMIN_UID = 'admin-manager-uid-001';
 
@@ -37,28 +39,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (currentUser.uid === ADMIN_UID) {
           setRole('admin');
         } else {
-          const doctorRef = doc(db, 'doctors', currentUser.uid);
-          const doctorSnap = await getDoc(doctorRef);
-          if (doctorSnap.exists() && doctorSnap.data().doctorId === currentUser.uid) {
-            setRole('doctor');
-          } else {
-            // Check if UID matches any doctorId field
-            const doctorsQuery = (await getDoc(doc(db, 'doctors', currentUser.uid)));
-            let isDoctor = false;
-            // A more robust check might be needed if doctor documents have a different ID structure
-            // For this implementation, we assume the doc id might not be the UID but a field `doctorId` is.
-            const q = await getDoc(doc(db, 'doctors', currentUser.uid)); // simplified query
-            // In a real app, you'd query where("doctorId", "==", currentUser.uid)
-            if (q.exists()) {
-                isDoctor = true;
+            const doctorRef = doc(db, 'doctors', currentUser.uid);
+            try {
+                const doctorSnap = await getDoc(doctorRef);
+                if (doctorSnap.exists()) {
+                    setRole('doctor');
+                } else {
+                    setRole('patient');
+                }
+            } catch (error: any) {
+                if (error.code === 'permission-denied') {
+                    const contextualError = new FirestorePermissionError({
+                        operation: 'get',
+                        path: doctorRef.path
+                    });
+                    errorEmitter.emit('permission-error', contextualError);
+                }
+                console.error("Error checking doctor status:", error);
+                setRole('patient'); // Default to patient on error
             }
-
-            if (isDoctor) {
-                 setRole('doctor');
-            } else {
-                 setRole('patient');
-            }
-          }
         }
       } else {
         // No user is signed in, so sign in anonymously
