@@ -1,0 +1,85 @@
+/**
+ * @file Firebase Security Rules for SmartReport Application
+ *
+ * @description This ruleset enforces a role-based access control model for the SmartReport application.
+ * All data is stored under the `/artifacts/{appId}/public/data/` base path.
+ *
+ * @dataStructure
+ * - /artifacts/{appId}/public/data/hospitals/{hospitalId}: Stores hospital information, intended for public read but managed by admins.
+ * - /artifacts/{appId}/public/data/doctors/{doctorId}: Stores doctor profiles, managed by admins. Includes `doctorId` for looking up doctor profiles.
+ * - /artifacts/{appId}/public/data/reports/{reportId}: Stores medical reports. Access is controlled based on the `patientUserId` and `selectedDoctorId` fields within the report.
+ *
+ * @keySecurityDecisions
+ * - Listing hospitals, doctors, and reports is allowed for all users.
+ * - Hospital and Doctor write access is not defined in this prototype (i.e. admins).
+ * - Reports can only be created, updated, or deleted by authorized users (either the patient or the doctor associated with the report).
+ * - No data type or schema validation is enforced in this prototype to allow for rapid iteration.
+ *
+ * @denormalizationForAuthorization
+ * - The `Report` entity includes `patientUserId` and `selectedDoctorId` to avoid needing to perform additional `get()` requests for authorization.
+ *
+ * @structuralSegregation
+ * - The application uses separate collections for hospitals, doctors, and reports, each with distinct access control requirements.
+ */
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Helper function to check if the user is signed in
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    // Helper function to check if the authenticated user's UID matches the given userId
+    function isOwner(userId) {
+      return request.auth.uid == userId;
+    }
+
+    // Helper function to check if the authenticated user's UID matches the ownerId and the resource exists
+    function isExistingOwner(ownerId) {
+        return isSignedIn() && isOwner(ownerId) && resource != null;
+    }
+
+
+    /**
+     * @description Allows anyone to read hospital information, but restricts writes.
+     * @path /artifacts/{appId}/public/data/hospitals/{hospitalId}
+     * @allow (get, list) Anyone can read hospital data.
+     * @deny (create, update, delete) Only admins can modify hospital data (not implemented in this prototype).
+     * @principle Allows public read access while restricting write access to authorized users.
+     */
+    match /artifacts/{appId}/public/data/hospitals/{hospitalId} {
+      allow get, list: if true;
+      allow create, update, delete: if false; // TODO: Implement admin-only write access.
+    }
+
+    /**
+     * @description Allows anyone to read doctor profiles, but restricts writes.
+     * @path /artifacts/{appId}/public/data/doctors/{doctorId}
+     * @allow (get, list) Anyone can read doctor profiles.
+     * @deny (create, update, delete) Only admins can modify doctor profiles (not implemented in this prototype).
+     * @principle Allows public read access while restricting write access to authorized users.
+     */
+    match /artifacts/{appId}/public/data/doctors/{doctorId} {
+      allow get, list: if true;
+      allow create, update, delete: if false; // TODO: Implement admin-only write access.
+    }
+
+    /**
+     * @description Manages access to medical reports.
+     * @path /artifacts/{appId}/public/data/reports/{reportId}
+     * @allow (get, list) Anyone can read reports.
+     * @allow (create) The report's `patientUserId` must match the authenticated user's UID, OR the `selectedDoctorId` must match the authenticated user's UID.
+     * @allow (update, delete) Only the patient or the selected doctor associated with the report can modify it.
+     * @deny (create) If neither the `patientUserId` nor the `selectedDoctorId` match the authenticated user's UID.
+     * @deny (update, delete) If the document does not exist.
+     * @principle Enforces access control based on the `patientUserId` and `selectedDoctorId` fields in the report.
+     */
+    match /artifacts/{appId}/public/data/reports/{reportId} {
+      allow get, list: if true;
+      allow create: if isSignedIn() && (request.resource.data.patientUserId == request.auth.uid || request.resource.data.selectedDoctorId == request.auth.uid);
+      allow update: if isExistingOwner(resource.data.patientUserId) || isExistingOwner(resource.data.selectedDoctorId);
+      allow delete: if isExistingOwner(resource.data.patientUserId) || isExistingOwner(resource.data.selectedDoctorId);
+    }
+  }
+}

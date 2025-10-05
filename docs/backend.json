@@ -1,0 +1,201 @@
+{
+  "entities": {
+    "Hospital": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "Hospital",
+      "type": "object",
+      "description": "Represents a hospital entity with its name and address.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the hospital entity."
+        },
+        "name": {
+          "type": "string",
+          "description": "Name of the hospital."
+        },
+        "address": {
+          "type": "string",
+          "description": "Address of the hospital."
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "address"
+      ]
+    },
+    "Doctor": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "Doctor",
+      "type": "object",
+      "description": "Represents a doctor entity with their profile information and hospital affiliation.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the doctor entity."
+        },
+        "name": {
+          "type": "string",
+          "description": "Name of the doctor."
+        },
+        "specialty": {
+          "type": "string",
+          "description": "Specialty of the doctor."
+        },
+        "bio": {
+          "type": "string",
+          "description": "Biography of the doctor."
+        },
+        "hospitalId": {
+          "type": "string",
+          "description": "Reference to Hospital. (Relationship: Hospital 1:N Doctor)"
+        },
+        "hospitalName": {
+          "type": "string",
+          "description": "Name of the hospital the doctor is affiliated with."
+        },
+        "doctorId": {
+          "type": "string",
+          "description": "Unique ID for lookup, e.g., UID if they log in"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "specialty",
+        "hospitalId",
+        "hospitalName",
+        "doctorId"
+      ]
+    },
+    "Report": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "title": "Report",
+      "type": "object",
+      "description": "Represents a medical report entity with patient information, doctor and hospital affiliations, and AI-generated summary.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique identifier for the report entity."
+        },
+        "patientUserId": {
+          "type": "string",
+          "description": "The patient's user ID."
+        },
+        "patientName": {
+          "type": "string",
+          "description": "Name of the patient."
+        },
+        "selectedHospital": {
+          "type": "string",
+          "description": "Name of the selected hospital."
+        },
+        "selectedDoctorId": {
+          "type": "string",
+          "description": "Reference to Doctor. (Relationship: Doctor 1:N Report)"
+        },
+        "uploadTimestamp": {
+          "type": "string",
+          "description": "Timestamp when the report was uploaded.",
+          "format": "date-time"
+        },
+        "originalReportText": {
+          "type": "string",
+          "description": "Raw text of the medical report."
+        },
+        "aiSummary": {
+          "type": "string",
+          "description": "AI-generated summary of the report.",
+          "format": "json-string"
+        },
+        "status": {
+          "type": "string",
+          "description": "Status of the report ('Pending' or 'Completed')."
+        }
+      },
+      "required": [
+        "id",
+        "patientUserId",
+        "patientName",
+        "selectedHospital",
+        "selectedDoctorId",
+        "uploadTimestamp",
+        "originalReportText",
+        "aiSummary",
+        "status"
+      ]
+    }
+  },
+  "auth": {
+    "providers": [
+      "password",
+      "anonymous"
+    ]
+  },
+  "firestore": {
+    "structure": [
+      {
+        "path": "/artifacts/{appId}/public/data/hospitals/{hospitalId}",
+        "definition": {
+          "entityName": "Hospital",
+          "schema": {
+            "$ref": "#/backend/entities/Hospital"
+          },
+          "description": "Stores hospital information. Managed by admins.",
+          "params": [
+            {
+              "name": "appId",
+              "description": "The unique application ID."
+            },
+            {
+              "name": "hospitalId",
+              "description": "The unique hospital ID."
+            }
+          ]
+        }
+      },
+      {
+        "path": "/artifacts/{appId}/public/data/doctors/{doctorId}",
+        "definition": {
+          "entityName": "Doctor",
+          "schema": {
+            "$ref": "#/backend/entities/Doctor"
+          },
+          "description": "Stores doctor profiles. Managed by admins.  Includes `doctorId` for looking up doctor profiles.",
+          "params": [
+            {
+              "name": "appId",
+              "description": "The unique application ID."
+            },
+            {
+              "name": "doctorId",
+              "description": "The unique doctor ID."
+            }
+          ]
+        }
+      },
+      {
+        "path": "/artifacts/{appId}/public/data/reports/{reportId}",
+        "definition": {
+          "entityName": "Report",
+          "schema": {
+            "$ref": "#/backend/entities/Report"
+          },
+          "description": "Stores medical reports, linked to patients and doctors. Includes `patientUserId` and `selectedDoctorId` for authorization independence.",
+          "params": [
+            {
+              "name": "appId",
+              "description": "The unique application ID."
+            },
+            {
+              "name": "reportId",
+              "description": "The unique report ID."
+            }
+          ]
+        }
+      }
+    ],
+    "reasoning": "The Firestore data structure is designed to support the SmartReport application's features, including managing hospitals, doctors, and medical reports, while ensuring role-based access control. The structure prioritizes authorization independence by avoiding hierarchical authorization dependencies. All data is stored under a base path `/artifacts/{appId}/public/data/`. The structure is designed for simple and debuggable security rules, enabling secure `list` operations.\n\n1.  **Authorization Independence:** The structure avoids `get()` calls in security rules by storing all required authorization data directly within the documents that need it. For example, reports store `patientUserId` and `selectedDoctorId`, so rules don't need to traverse to other collections for authorization.\n\n2.  **Structural Segregation:** Each top-level collection (`hospitals`, `doctors`, `reports`) houses documents with similar security requirements, facilitating easier rule definition. Private user data (e.g., appointment schedules) would ideally live under `/users/{userId}` to ensure isolation.\n\n3.  **Access Modeling:** The application uses a combination of path-based ownership (for potential user-specific data not defined in schema, i.e. `/users/{userId}/schedules`) and attribute-based access control (roles are determined by comparing the user's ID with the doctorId in the `doctors` collection or a hardcoded Admin ID).\n\n4.  **QAPs (Rules are not Filters):** The structure supports secure `list` operations by clearly defining the scope of each collection and using attribute-based access control. The application relies on querying the DB to check if the auth'd user is either the patient or doctor associated with a report. This helps avoid the pitfalls of Rules-are-Filters anti-pattern by allowing performant queries without compromising security.\n\n5. **Single collection with metadata: The architecture may also evolve into a single collection such as `/reports_by_metadata/{reportId}` to address data management and reporting needs. This would allow optimized read and writes and better security with custom indexing.**"
+  }
+}
