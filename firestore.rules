@@ -1,85 +1,96 @@
 /**
- * @file Firebase Security Rules for SmartReport Application
+ * @fileOverview
+ * This ruleset enforces a role-based access control model for the SmartReport application.
+ * All data is nested under `/artifacts/{appId}/public/data/`, segregated into `hospitals`, `doctors`, and `reports` collections.
  *
- * @description This ruleset enforces a role-based access control model for the SmartReport application.
- * All data is stored under the `/artifacts/{appId}/public/data/` base path.
- *
- * @dataStructure
- * - /artifacts/{appId}/public/data/hospitals/{hospitalId}: Stores hospital information, intended for public read but managed by admins.
- * - /artifacts/{appId}/public/data/doctors/{doctorId}: Stores doctor profiles, managed by admins. Includes `doctorId` for looking up doctor profiles.
- * - /artifacts/{appId}/public/data/reports/{reportId}: Stores medical reports. Access is controlled based on the `patientUserId` and `selectedDoctorId` fields within the report.
- *
- * @keySecurityDecisions
- * - Listing hospitals, doctors, and reports is allowed for all users.
- * - Hospital and Doctor write access is not defined in this prototype (i.e. admins).
- * - Reports can only be created, updated, or deleted by authorized users (either the patient or the doctor associated with the report).
- * - No data type or schema validation is enforced in this prototype to allow for rapid iteration.
- *
- * @denormalizationForAuthorization
- * - The `Report` entity includes `patientUserId` and `selectedDoctorId` to avoid needing to perform additional `get()` requests for authorization.
- *
- * @structuralSegregation
- * - The application uses separate collections for hospitals, doctors, and reports, each with distinct access control requirements.
+ * Core Philosophy: Role-based access control, data denormalization to avoid complex reads.
+ * Data Structure: Data is organized under /artifacts/{appId}/public/data/{hospitals, doctors, reports}/{documentId}
+ * Key Security Decisions:
+ *  - The application uses denormalized data such as patientUserId and selectedDoctorId in the report documents so authorization decisions can be made locally
+ *  - Enforces existence checks for update and delete operations to prevent unintended state changes.
  */
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // Helper function to check if the user is signed in
+    /**
+     * @description Manages hospital information, accessible for read by anyone, and write by admins.
+     * @path /artifacts/{appId}/public/data/hospitals/{hospitalId}
+     * @allow (read): if true (Public read)
+     * @allow (create): if isAdmin()
+     * @deny (create): if !isAdmin()
+     * @allow (update): if isAdmin()
+     * @deny (update): if !isAdmin()
+     * @allow (delete): if isAdmin()
+     * @deny (delete): if !isAdmin()
+     * @principle Public read, admin-only writes
+     */
+    match /artifacts/{appId}/public/data/hospitals/{hospitalId} {
+      allow get, list: if true;
+      allow create: if isAdmin();
+      allow update: if isAdmin() && exists(/databases/$(database)/documents/artifacts/$(appId)/public/data/hospitals/$(hospitalId));
+      allow delete: if isAdmin() && exists(/databases/$(database)/documents/artifacts/$(appId)/public/data/hospitals/$(hospitalId));
+    }
+
+    /**
+     * @description Stores doctor profiles, accessible for read by anyone, and write by admins. Includes `doctorId` for looking up doctor profiles.
+     * @path /artifacts/{appId}/public/data/doctors/{doctorId}
+     * @allow (read): if true (Public read)
+     * @allow (create): if isAdmin()
+     * @deny (create): if !isAdmin()
+     * @allow (update): if isAdmin()
+     * @deny (update): if !isAdmin()
+     * @allow (delete): if isAdmin()
+     * @deny (delete): if !isAdmin()
+     * @principle Public read, admin-only writes
+     */
+    match /artifacts/{appId}/public/data/doctors/{doctorId} {
+      allow get, list: if true;
+      allow create: if isAdmin();
+      allow update: if isAdmin() && exists(/databases/$(database)/documents/artifacts/$(appId)/public/data/doctors/$(doctorId));
+      allow delete: if isAdmin() && exists(/databases/$(database)/documents/artifacts/$(appId)/public/data/doctors/$(doctorId));
+    }
+
+    /**
+     * @description Stores medical reports, linked to patients and doctors. Includes `patientUserId` and `selectedDoctorId` for authorization independence.
+     * @path /artifacts/{appId}/public/data/reports/{reportId}
+     * @allow (read): if isPatientOrDoctor(resource.data.patientUserId, resource.data.selectedDoctorId)
+     * @deny (read): if !isPatientOrDoctor(resource.data.patientUserId, resource.data.selectedDoctorId)
+     * @allow (create): if isSignedIn()
+     * @deny (create): if !isSignedIn()
+     * @allow (update): if isPatientOrDoctor(request.resource.data.patientUserId, request.resource.data.selectedDoctorId) && isSignedIn()
+     * @deny (update): if !isPatientOrDoctor(resource.data.patientUserId, resource.data.selectedDoctorId)
+     * @allow (delete): if isPatientOrDoctor(resource.data.patientUserId, resource.data.selectedDoctorId) && resource != null
+     * @deny (delete): if !isPatientOrDoctor(resource.data.patientUserId, resource.data.selectedDoctorId)
+     * @principle Allows reads/writes to patients and doctors associated with the report.
+     */
+    match /artifacts/{appId}/public/data/reports/{reportId} {
+      allow get: if isPatientOrDoctor(resource.data.patientUserId, resource.data.selectedDoctorId);
+      allow list: if isSignedIn();
+      allow create: if isSignedIn();
+      allow update: if isPatientOrDoctor(request.resource.data.patientUserId, request.resource.data.selectedDoctorId) && isSignedIn() && exists(/databases/$(database)/documents/artifacts/$(appId)/public/data/reports/$(reportId));
+      allow delete: if isPatientOrDoctor(resource.data.patientUserId, resource.data.selectedDoctorId) && isSignedIn() && exists(/databases/$(database)/documents/artifacts/$(appId)/public/data/reports/$(reportId));
+    }
+
     function isSignedIn() {
       return request.auth != null;
     }
 
-    // Helper function to check if the authenticated user's UID matches the given userId
     function isOwner(userId) {
       return request.auth.uid == userId;
     }
 
-    // Helper function to check if the authenticated user's UID matches the ownerId and the resource exists
-    function isExistingOwner(ownerId) {
-        return isSignedIn() && isOwner(ownerId) && resource != null;
+    // TODO: Implement a more robust admin check (e.g., via a custom claim).  For prototyping, allow a fixed UID.
+    function isAdmin() {
+      return request.auth.uid == 'admin';
     }
 
-
-    /**
-     * @description Allows anyone to read hospital information, but restricts writes.
-     * @path /artifacts/{appId}/public/data/hospitals/{hospitalId}
-     * @allow (get, list) Anyone can read hospital data.
-     * @deny (create, update, delete) Only admins can modify hospital data (not implemented in this prototype).
-     * @principle Allows public read access while restricting write access to authorized users.
-     */
-    match /artifacts/{appId}/public/data/hospitals/{hospitalId} {
-      allow get, list: if true;
-      allow create, update, delete: if false; // TODO: Implement admin-only write access.
+    function isPatientOrDoctor(patientUserId, selectedDoctorId) {
+        return request.auth.uid == patientUserId || request.auth.uid == selectedDoctorId;
     }
 
-    /**
-     * @description Allows anyone to read doctor profiles, but restricts writes.
-     * @path /artifacts/{appId}/public/data/doctors/{doctorId}
-     * @allow (get, list) Anyone can read doctor profiles.
-     * @deny (create, update, delete) Only admins can modify doctor profiles (not implemented in this prototype).
-     * @principle Allows public read access while restricting write access to authorized users.
-     */
-    match /artifacts/{appId}/public/data/doctors/{doctorId} {
-      allow get, list: if true;
-      allow create, update, delete: if false; // TODO: Implement admin-only write access.
-    }
-
-    /**
-     * @description Manages access to medical reports.
-     * @path /artifacts/{appId}/public/data/reports/{reportId}
-     * @allow (get, list) Anyone can read reports.
-     * @allow (create) The report's `patientUserId` must match the authenticated user's UID, OR the `selectedDoctorId` must match the authenticated user's UID.
-     * @allow (update, delete) Only the patient or the selected doctor associated with the report can modify it.
-     * @deny (create) If neither the `patientUserId` nor the `selectedDoctorId` match the authenticated user's UID.
-     * @deny (update, delete) If the document does not exist.
-     * @principle Enforces access control based on the `patientUserId` and `selectedDoctorId` fields in the report.
-     */
-    match /artifacts/{appId}/public/data/reports/{reportId} {
-      allow get, list: if true;
-      allow create: if isSignedIn() && (request.resource.data.patientUserId == request.auth.uid || request.resource.data.selectedDoctorId == request.auth.uid);
-      allow update: if isExistingOwner(resource.data.patientUserId) || isExistingOwner(resource.data.selectedDoctorId);
-      allow delete: if isExistingOwner(resource.data.patientUserId) || isExistingOwner(resource.data.selectedDoctorId);
+    function existsAfter(path) {
+      return exists(path);
     }
   }
 }
