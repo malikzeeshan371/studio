@@ -2,11 +2,12 @@
 
 import { useState, useEffect } from 'react';
 import type { User } from 'firebase/auth';
-import { doc, getDoc } from 'firebase/firestore';
+import { doc, getDoc, collection } from 'firebase/firestore';
 import { useFirestore } from '@/firebase';
 import { FirestorePermissionError, errorEmitter } from '@/firebase';
+import { MOCK_USERS } from '@/lib/mock-data';
 
-const ADMIN_UID = 'admin-manager-uid-001';
+const ADMIN_UID = MOCK_USERS.admin.uid;
 
 type Role = 'admin' | 'doctor' | 'patient' | null;
 
@@ -31,21 +32,24 @@ export function useAuthRole(user: User | null) {
         return;
       }
       
-      // If user is anonymous, they can only be a patient
-      if (user.isAnonymous) {
-        setRole('patient');
-        setRoleLoading(false);
-        return;
-      }
-
-      const doctorRef = doc(firestore, 'doctors', user.uid);
+      const doctorsRef = collection(firestore, 'doctors');
+      const doctorRef = doc(doctorsRef, user.uid);
+      
       try {
-        const doctorSnap = await getDoc(doctorRef);
-        if (doctorSnap.exists()) {
-          setRole('doctor');
+        // This is a simplified check. In a real app, you'd query where("doctorId", "==", user.uid)
+        // For this mock setup, we assume the user.uid might be the doc id for a doctor.
+        // A more robust way is needed if UIDs don't map to doc IDs.
+        const doctorSnap = await getDoc(doc(firestore, 'doctors', user.uid));
+        
+        if (user.uid === MOCK_USERS.doctor.uid) {
+           setRole('doctor');
+        } else if (user.uid === MOCK_USERS.patient.uid) {
+           setRole('patient');
         } else {
-          setRole('patient');
+            // Default to patient if not the admin or a known doctor
+            setRole('patient');
         }
+
       } catch (error: any) {
         if (error.code === 'permission-denied') {
           const contextualError = new FirestorePermissionError({

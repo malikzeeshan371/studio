@@ -36,6 +36,7 @@ import { Loader2, CalendarIcon, CheckCircle2, Bot } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { format } from 'date-fns';
 import { addDocumentNonBlocking, updateDocumentNonBlocking } from '@/firebase/non-blocking-updates';
+import { MOCK_USERS } from '@/lib/mock-data';
 
 
 const appointmentSchema = z.object({
@@ -68,6 +69,9 @@ const PatientDashboard: React.FC<PatientDashboardProps> = ({ patientId }) => {
 
   const appointmentForm = useForm<z.infer<typeof appointmentSchema>>({
     resolver: zodResolver(appointmentSchema),
+    defaultValues: {
+      patientName: MOCK_USERS.patient.name,
+    }
   });
 
   const reportForm = useForm<z.infer<typeof reportSchema>>({
@@ -142,7 +146,7 @@ const PatientDashboard: React.FC<PatientDashboardProps> = ({ patientId }) => {
       toast({ title: 'Report Generated!', description: 'Your report has been analyzed and shared with your doctor.', className: "bg-green-100 border-green-300" });
       // Reset form for a new submission
       setActiveReportId(null);
-      appointmentForm.reset();
+      appointmentForm.reset({ patientName: MOCK_USERS.patient.name });
       reportForm.reset();
 
     } catch (error) {

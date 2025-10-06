@@ -1,6 +1,6 @@
 'use client';
 
-import { useUser } from '@/firebase';
+import { useUser, useAuth } from '@/firebase';
 import { useAuthRole } from '@/hooks/use-auth-role';
 import PatientDashboard from '@/components/patient-dashboard';
 import DoctorDashboard from '@/components/doctor-dashboard';
@@ -8,6 +8,9 @@ import AdminDashboard from '@/components/admin-dashboard';
 import { MainLayout } from '@/components/main-layout';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Loader2 } from 'lucide-react';
+import { MOCK_USERS } from '@/lib/mock-data';
+import { useEffect, useState } from 'react';
+import { signInWithEmailAndPassword, createUserWithEmailAndPassword } from 'firebase/auth';
 
 function DashboardSkeleton() {
   return (
@@ -32,8 +35,32 @@ function LoadingScreen() {
 }
 
 export default function Home() {
+  const auth = useAuth();
   const { user, isUserLoading } = useUser();
   const { role, isRoleLoading } = useAuthRole(user);
+  const [authInitialized, setAuthInitialized] = useState(false);
+
+  useEffect(() => {
+    const initialAuth = async () => {
+      if (auth && !user && !isUserLoading && !authInitialized) {
+        setAuthInitialized(true); 
+        try {
+            await signInWithEmailAndPassword(auth, MOCK_USERS.admin.email, 'password');
+        } catch (error: any) {
+            if (error.code === 'auth/user-not-found') {
+                try {
+                    await createUserWithEmailAndPassword(auth, MOCK_USERS.admin.email, 'password');
+                } catch (creationError) {
+                    console.error("Failed to create admin user:", creationError);
+                }
+            } else {
+                console.error("Failed to sign in admin:", error);
+            }
+        }
+      }
+    };
+    initialAuth();
+  }, [auth, user, isUserLoading, authInitialized]);
 
   const renderContent = () => {
     if (isUserLoading || isRoleLoading || !user) {
@@ -46,14 +73,14 @@ export default function Home() {
       case 'doctor':
         return <DoctorDashboard doctorId={user.uid} />;
       case 'patient':
-        return <PatientDashboard patientId={user.uid} />;
+        return <PatientDashboard patientId={MOCK_USERS.patient.uid} />;
       default:
-         // This can be a landing page or a default dashboard for signed-in users without a specific role yet.
-        return <PatientDashboard patientId={user.uid} />;
+        // This can be a landing page or a default dashboard for signed-in users without a specific role yet.
+        return <PatientDashboard patientId={MOCK_USERS.patient.uid} />;
     }
   };
 
-  if (isUserLoading || isRoleLoading) {
+  if (isUserLoading || isRoleLoading || !authInitialized) {
     return <LoadingScreen />;
   }
 

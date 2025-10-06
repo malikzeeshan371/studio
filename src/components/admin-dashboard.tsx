@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useEffect } from 'react';
 import { collection, doc, addDoc, updateDoc, deleteDoc, getDocs, query, where, writeBatch } from 'firebase/firestore';
 import { useCollection, useFirestore, useMemoFirebase } from '@/firebase';
 
@@ -60,9 +60,12 @@ import {
 } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card';
-import { PlusCircle, Edit, Trash2, Loader2, Hospital as HospitalIcon, Stethoscope, FileText } from 'lucide-react';
+import { PlusCircle, Edit, Trash2, Loader2, Hospital as HospitalIcon, Stethoscope, FileText, User } from 'lucide-react';
 import { format } from 'date-fns';
 import { addDocumentNonBlocking, deleteDocumentNonBlocking, setDocumentNonBlocking, updateDocumentNonBlocking } from '@/firebase/non-blocking-updates';
+import { MOCK_DOCTORS, MOCK_HOSPITALS, MOCK_USERS } from '@/lib/mock-data';
+import PatientDashboard from './patient-dashboard';
+import DoctorDashboard from './doctor-dashboard';
 
 const hospitalSchema = z.object({
   name: z.string().min(1, 'Hospital name is required'),
@@ -88,24 +91,65 @@ const AdminDashboard = () => {
   const reportsQuery = useMemoFirebase(() => collection(firestore, 'reports'), [firestore]);
   const { data: reports, isLoading: reportsLoading } = useCollection<Report>(reportsQuery);
 
+  const [activeDoctors, setActiveDoctors] = useState<Doctor[]>([]);
+
+  useEffect(() => {
+    const seedData = async () => {
+        if (!firestore) return;
+        
+        const hospitalsCol = collection(firestore, 'hospitals');
+        const hospitalsSnapshot = await getDocs(hospitalsCol);
+        if (hospitalsSnapshot.empty) {
+            const batch = writeBatch(firestore);
+            MOCK_HOSPITALS.forEach(hospital => {
+                const docRef = doc(hospitalsCol, hospital.id);
+                batch.set(docRef, hospital);
+            });
+            await batch.commit();
+        }
+
+        const doctorsCol = collection(firestore, 'doctors');
+        const doctorsSnapshot = await getDocs(doctorsCol);
+         if (doctorsSnapshot.empty) {
+            const batch = writeBatch(firestore);
+            MOCK_DOCTORS.forEach(doctor => {
+                const docRef = doc(doctorsCol, doctor.id);
+                batch.set(docRef, doctor);
+            });
+            await batch.commit();
+        }
+    };
+    seedData();
+  }, [firestore]);
+  
+  useEffect(() => {
+      if (doctors) {
+          setActiveDoctors(doctors);
+      }
+  }, [doctors]);
+
 
   return (
     <div className="container mx-auto p-4 sm:p-6 lg:p-8">
-      <h1 className="text-3xl font-bold tracking-tight mb-6">Admin Dashboard</h1>
+      <h1 className="text-3xl font-bold tracking-tight mb-6">Manager Dashboard</h1>
       <Tabs defaultValue="hospitals">
-        <TabsList className="grid w-full grid-cols-1 sm:grid-cols-3 mb-6">
+        <TabsList className="grid w-full grid-cols-1 sm:grid-cols-4 mb-6">
           <TabsTrigger value="hospitals"><HospitalIcon className="mr-2 h-4 w-4" />Hospitals</TabsTrigger>
           <TabsTrigger value="doctors"><Stethoscope className="mr-2 h-4 w-4" />Doctors</TabsTrigger>
-          <TabsTrigger value="reports"><FileText className="mr-2 h-4 w-4" />All Reports</TabsTrigger>
+          <TabsTrigger value="patient-view"><User className="mr-2 h-4 w-4" />Patient View</TabsTrigger>
+          {activeDoctors.length > 0 && <TabsTrigger value="doctor-view"><Stethoscope className="mr-2 h-4 w-4" />Doctor View</TabsTrigger>}
         </TabsList>
         <TabsContent value="hospitals">
           <HospitalManagement hospitals={hospitals || []} loading={hospitalsLoading} />
         </TabsContent>
         <TabsContent value="doctors">
-          <DoctorManagement doctors={doctors || []} hospitals={hospitals || []} loading={doctorsLoading} />
+          <DoctorManagement doctors={doctors || []} setDoctors={setActiveDoctors} hospitals={hospitals || []} loading={doctorsLoading} />
         </TabsContent>
-        <TabsContent value="reports">
-          <AllReports reports={reports || []} loading={reportsLoading} />
+        <TabsContent value="patient-view">
+            <PatientDashboard patientId={MOCK_USERS.patient.uid} />
+        </TabsContent>
+        <TabsContent value="doctor-view">
+           {activeDoctors.length > 0 && <DoctorDashboard doctorId={activeDoctors[0].doctorId} />}
         </TabsContent>
       </Tabs>
     </div>
@@ -261,7 +305,7 @@ const HospitalManagement = ({ hospitals, loading }: { hospitals: Hospital[]; loa
 };
 
 // Doctor Management Component
-const DoctorManagement = ({ doctors, hospitals, loading }: { doctors: Doctor[]; hospitals: Hospital[]; loading: boolean }) => {
+const DoctorManagement = ({ doctors, setDoctors, hospitals, loading }: { doctors: Doctor[]; setDoctors: (doctors: Doctor[]) => void; hospitals: Hospital[]; loading: boolean }) => {
     const [isFormOpen, setFormOpen] = useState(false);
     const [isAlertOpen, setAlertOpen] = useState(false);
     const [selectedDoctor, setSelectedDoctor] = useState<Doctor | null>(null);
@@ -290,14 +334,17 @@ const DoctorManagement = ({ doctors, hospitals, loading }: { doctors: Doctor[]; 
         toast({ variant: 'destructive', title: 'Error', description: 'Selected hospital not found.' });
         return;
       }
-      const doctorData = { ...values, hospitalName: hospital.name, doctorId: selectedDoctor?.doctorId || `doc-${Date.now()}` };
+      const doctorId = selectedDoctor?.doctorId || `doc-${Date.now()}`;
+      const doctorData = { ...values, hospitalName: hospital.name, doctorId };
 
       try {
         if (selectedDoctor) {
-          updateDocumentNonBlocking(doc(firestore, 'doctors', selectedDoctor.id), doctorData);
+          await updateDoc(doc(firestore, 'doctors', selectedDoctor.id), doctorData);
+          setDoctors(doctors.map(d => d.id === selectedDoctor.id ? {...d, ...doctorData} : d));
           toast({ title: 'Success', description: 'Doctor updated successfully.' });
         } else {
-          addDocumentNonBlocking(collection(firestore, 'doctors'), doctorData);
+          const docRef = await addDoc(collection(firestore, 'doctors'), doctorData);
+          setDoctors([...doctors, {id: docRef.id, ...doctorData}]);
           toast({ title: 'Success', description: 'Doctor added successfully.' });
         }
         setFormOpen(false);
@@ -307,9 +354,10 @@ const DoctorManagement = ({ doctors, hospitals, loading }: { doctors: Doctor[]; 
       }
     };
   
-    const handleDelete = () => {
+    const handleDelete = async () => {
         if (!selectedDoctor) return;
-        deleteDocumentNonBlocking(doc(firestore, 'doctors', selectedDoctor.id));
+        await deleteDoc(doc(firestore, 'doctors', selectedDoctor.id));
+        setDoctors(doctors.filter(d => d.id !== selectedDoctor.id));
         toast({ title: 'Success', description: 'Doctor deleted successfully.' });
         setAlertOpen(false);
     };
@@ -427,43 +475,5 @@ const DoctorManagement = ({ doctors, hospitals, loading }: { doctors: Doctor[]; 
     );
   };
 
-// All Reports Component
-const AllReports = ({ reports, loading }: { reports: Report[]; loading: boolean }) => (
-  <Card>
-    <CardHeader>
-      <CardTitle>All Reports</CardTitle>
-    </CardHeader>
-    <CardContent>
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>Patient Name</TableHead>
-            <TableHead>Doctor</TableHead>
-            <TableHead>Hospital</TableHead>
-            <TableHead>Uploaded On</TableHead>
-            <TableHead>Status</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-            {loading ? (
-                <TableRow><TableCell colSpan={5} className="text-center"><Loader2 className="animate-spin inline-block" /></TableCell></TableRow>
-            ) : reports.length === 0 ? (
-                <TableRow><TableCell colSpan={5} className="text-center">No reports found.</TableCell></TableRow>
-            ) : (
-                reports.map((report) => (
-                    <TableRow key={report.id}>
-                    <TableCell className="font-medium">{report.patientName}</TableCell>
-                    <TableCell>{report.doctorName}</TableCell>
-                    <TableCell>{report.selectedHospital}</TableCell>
-                    <TableCell>{report.uploadTimestamp ? format(report.uploadTimestamp.toDate(), 'PPP') : 'N/A'}</TableCell>
-                    <TableCell>{report.status}</TableCell>
-                    </TableRow>
-                ))
-            )}
-        </TableBody>
-      </Table>
-    </CardContent>
-  </Card>
-);
 
 export default AdminDashboard;
