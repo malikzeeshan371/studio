@@ -16,6 +16,9 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    match/partners/{documents=**}{
+      allow read : if true;
+    }
 
     /**
      * @description Allows public read access to hospital information. Write access is denied.
