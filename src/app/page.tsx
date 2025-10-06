@@ -47,7 +47,7 @@ export default function Home() {
         try {
             await signInWithEmailAndPassword(auth, MOCK_USERS.admin.email, 'password');
         } catch (error: any) {
-            if (error.code === 'auth/user-not-found') {
+            if (error.code === 'auth/user-not-found' || error.code === 'auth/invalid-credential') {
                 try {
                     await createUserWithEmailAndPassword(auth, MOCK_USERS.admin.email, 'password');
                 } catch (creationError) {
