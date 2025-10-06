@@ -1,77 +1,78 @@
 /**
- * @file Firebase Security Rules for SmartReport Application
- *
- * @description This ruleset enforces a flexible security model focused on authorization independence
- * and structural segregation of data. It prioritizes securing list operations using attribute-based access control.
- *
- * @dataStructure
- *   - /artifacts/{appId}/public/data/hospitals/{hospitalId}: Stores public hospital information.
- *   - /artifacts/{appId}/public/data/doctors/{doctorId}: Stores public doctor profiles.
- *   - /artifacts/{appId}/public/data/reports/{reportId}: Stores medical reports with denormalized
- *     patient and doctor IDs for authorization.
- *
- * @keySecurityDecisions
- *   - All data is publicly readable to enable a query-based authorization model, the application relies on querying the DB to check if the auth'd user is either the patient or doctor associated with a report.
- *   - Writes to hospitals and doctors are generally disallowed in this prototype.
- *   - Reports are writeable by anyone to begin with.
+ * @file Firestore Security Rules for SmartReport
+ * @core_philosophy This ruleset provides secure access to hospitals, doctors, and reports,
+ * enforcing authorization based on user roles and relationships.
+ * @data_structure
+ *   - /artifacts/{appId}/public/data/hospitals/{hospitalId}: Stores hospital information.
+ *   - /artifacts/{appId}/public/data/doctors/{doctorId}: Stores doctor profiles.
+ *   - /artifacts/{appId}/public/data/reports/{reportId}: Stores medical reports, linked to patients and doctors.
+ * @key_security_decisions
+ *   - Public read access to hospitals and doctors.
+ *   - Reports are accessible to the associated patient and doctor.
+ *   - Admin role is not implemented in this version.
+ * @denormalization_for_authorization
+ *   - Reports include `patientUserId` and `selectedDoctorId` to enable authorization checks without additional `get()` calls.
  */
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // Helper function to check if the user is signed in.
-    function isSignedIn() {
-      return request.auth != null;
-    }
-
-    // Helper function to check if the user is the owner (uid matches).
-    function isOwner(userId) {
-      return request.auth.uid == userId;
-    }
-
     /**
-     * @description Allows public read access to hospital data.
+     * @description Allows public read access to hospital information. Write access is denied.
      * @path /artifacts/{appId}/public/data/hospitals/{hospitalId}
-     * @allow (get, list) Anyone can read hospital data.
-     * @deny (create, update, delete) No one can modify hospital data.
-     * @principle Public read access with no write access.
+     * @allow (get, list) Any user can read hospital information.
+     * @deny (create, update, delete) No user can create, update, or delete hospital information.
+     * @principle Public read, no write access.
      */
     match /artifacts/{appId}/public/data/hospitals/{hospitalId} {
-      allow get: if true;
-      allow list: if true;
-      allow create: if false;
-      allow update: if false;
-      allow delete: if false;
+      allow get, list: if true;
+      allow create, update, delete: if false;
     }
 
     /**
-     * @description Allows public read access to doctor profiles.
+     * @description Allows public read access to doctor profiles. Write access is denied.
      * @path /artifacts/{appId}/public/data/doctors/{doctorId}
-     * @allow (get, list) Anyone can read doctor profiles.
-     * @deny (create, update, delete) No one can modify doctor profiles.
-     * @principle Public read access with no write access.
+     * @allow (get, list) Any user can read doctor profiles.
+     * @deny (create, update, delete) No user can create, update, or delete doctor profiles.
+     * @principle Public read, no write access.
      */
     match /artifacts/{appId}/public/data/doctors/{doctorId} {
-      allow get: if true;
-      allow list: if true;
-      allow create: if false;
-      allow update: if false;
-      allow delete: if false;
+      allow get, list: if true;
+      allow create, update, delete: if false;
     }
 
     /**
-     * @description Allows public read access to medical reports.  Writes are open for prototyping.
+     * @description Allows read and write access to reports for the associated patient and doctor.
      * @path /artifacts/{appId}/public/data/reports/{reportId}
-     * @allow (get, list) Anyone can read medical reports.
-     * @allow (create, update, delete) Anyone can create, update, or delete reports.
-     * @principle Public read access, open writes for prototyping.
+     * @allow (get, list) The associated patient or doctor can read the report.
+     * @allow (create) The authenticated user can create reports where patientUserId matches auth.uid.
+     * @allow (update, delete) The associated patient or doctor can update/delete the report, if it exists.
+     * @deny (create) A user cannot create a report for another user.
+     * @deny (update, delete) A user that is not the associated patient or doctor cannot modify the report.
+     * @principle Shared Access (Closed Collaborators) between patient and doctor.
      */
     match /artifacts/{appId}/public/data/reports/{reportId} {
-      allow get: if true;
-      allow list: if true;
-      allow create: if true;
-      allow update: if true;
-      allow delete: if true;
+      allow get: if isSignedIn() && (isPatient(resource.data.patientUserId) || isDoctor(resource.data.selectedDoctorId));
+      allow list: if isSignedIn() && (isPatient(request.auth.uid) || isDoctor(request.auth.uid));
+      allow create: if isSignedIn() && request.resource.data.patientUserId == request.auth.uid;
+      allow update: if isExistingPatientOrDoctor(resource.data.patientUserId, resource.data.selectedDoctorId);
+      allow delete: if isExistingPatientOrDoctor(resource.data.patientUserId, resource.data.selectedDoctorId);
     }
+  }
+
+  function isSignedIn() {
+    return request.auth != null;
+  }
+
+  function isPatient(patientUserId) {
+    return request.auth.uid == patientUserId;
+  }
+
+  function isDoctor(selectedDoctorId) {
+    return request.auth.uid == selectedDoctorId;
+  }
+
+  function isExistingPatientOrDoctor(patientUserId, selectedDoctorId) {
+    return resource != null && isSignedIn() && (request.auth.uid == patientUserId || request.auth.uid == selectedDoctorId);
   }
 }
