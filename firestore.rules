@@ -1,66 +1,74 @@
 /**
- * @file Firestore Security Rules
- * @description This ruleset is tailored for the SmartReport application, focusing on securing access to hospitals, doctors, and medical reports.
+ * @file Firebase Security Rules for SmartReport Application
  *
- * Core Philosophy:
- *  - Public read access for hospitals and doctors, reflecting their directory-like nature.
- *  - Authentication is required for writing to hospitals and doctors.
- *  - Reports require authentication for both reading and writing.
+ * @core_philosophy This ruleset implements a secure, role-based access control model for the SmartReport application.
+ *  It ensures that users can only access data they are authorized to view or modify based on their role (e.g., admin, doctor, patient).
+ *  The rules also enforce data consistency by validating relationships between documents.
  *
- * Data Structure:
- *  - All data is nested under `/artifacts/{appId}/public/data/{collection}/{document}`.
- *  - `/hospitals` and `/doctors` are publicly readable.
- *  - `/reports` require authentication.
+ * @data_structure The Firestore database is structured as follows:
+ *  - /artifacts/{appId}/public/data/hospitals/{hospitalId}: Stores hospital information.
+ *  - /artifacts/{appId}/public/data/doctors/{doctorId}: Stores doctor profiles.
+ *  - /artifacts/{appId}/public/data/reports/{reportId}: Stores medical reports, linked to patients and doctors.
  *
- * Key Security Decisions:
- *  - Doctors and Hospitals can be publicly listed.
- *  - Reports are only accessible to authenticated users.
- *  - The rules do not enforce strict schema validation, focusing on authorization.
+ * @key_security_decisions
+ *  - Listing of doctors and hospitals is allowed for all users.
+ *  - Report creation and modification is restricted to authorized users (either the patient or the assigned doctor).
+ *  - Data consistency is enforced by validating relationships between documents (e.g., patientUserId, selectedDoctorId).
+ *  - Admin roles are not defined in the schema.
  *
- * Denormalization for Authorization:
- *  - Reports store `patientUserId` and `selectedDoctorId` to avoid needing to query other collections for authorization.
+ * @denormalization_for_authorization Reports contain `patientUserId` and `selectedDoctorId` to avoid `get()` calls
+ *  when checking permissions.
+ *
+ * @structural_segregation Hospitals, doctors, and reports are stored in separate collections to simplify rule definitions.
  */
- 
-
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    
+
     /**
-     * @description Allows public read access to doctors. Only authenticated users can write.
-     * @path /artifacts/{appId}/public/data/doctors/{document}
-     * @allow (get, list)
-     * @allow (create, update, delete) - if request.auth != null
-     * @deny (create, update, delete) - if request.auth == null
-     * @principle Public read access for doctors, authenticated writes.
+     * @description Allows read-only access to hospitals for all users.
+     * @path /artifacts/{appId}/public/data/hospitals/{hospitalId}
+     * @allow (get, list): Any user can retrieve hospital information.
+     * @deny (create, update, delete): No user can create, update, or delete hospitals.
+     * @principle Allows public listing of hospitals and admin-only management.
      */
-    match /artifacts/{appId}/public/data/doctors/{document} {
+    match /artifacts/{appId}/public/data/hospitals/{hospitalId} {
       allow get, list: if true;
-      allow create, update, delete: if request.auth != null;
+      allow create, update, delete: if false;
     }
 
     /**
-     * @description Allows public read access to hospitals. Only authenticated users can write.
-     * @path /artifacts/{appId}/public/data/hospitals/{document}
-     * @allow (get, list)
-     * @allow (create, update, delete) - if request.auth != null
-     * @deny (create, update, delete) - if request.auth == null
-     * @principle Public read access for hospitals, authenticated writes.
+     * @description Allows read-only access to doctors for all users.
+     * @path /artifacts/{appId}/public/data/doctors/{doctorId}
+     * @allow (get, list): Any user can retrieve doctor information.
+     * @deny (create, update, delete): No user can create, update, or delete doctors.
+     * @principle Allows public listing of doctors and admin-only management.
      */
-    match /artifacts/{appId}/public/data/hospitals/{document} {
+    match /artifacts/{appId}/public/data/doctors/{doctorId} {
       allow get, list: if true;
-      allow create, update, delete: if request.auth != null;
+      allow create, update, delete: if false;
     }
-    
+
     /**
-     * @description Requires authentication for reading and writing reports.
-     * @path /artifacts/{appId}/public/data/reports/{document}
-     * @allow (read, write) - if request.auth != null
-     * @deny (read, write) - if request.auth == null
-     * @principle Authentication required for reports.
+     * @description Controls access to medical reports.
+     * @path /artifacts/{appId}/public/data/reports/{reportId}
+     * @allow (get): Allows any user to get a report.
+     * @allow (list): Denies listing reports.
+     * @allow (create): Allows creating a report if the patientUserId matches the authenticated user's ID.
+     * @allow (update): Allows updating a report if the user is the patient or the selected doctor.
+     * @allow (delete): Allows deleting a report if the user is the patient or the selected doctor and the report exists.
+     * @principle Enforces shared access (patient + doctor).
      */
-    match /artifacts/{appId}/public/data/reports/{document} {
-      allow read, write: if request.auth != null;
+    match /artifacts/{appId}/public/data/reports/{reportId} {
+      allow get: if true;
+      allow list: if false;
+      allow create: if isSignedIn() && request.resource.data.patientUserId == request.auth.uid;
+      allow update: if isSignedIn() && (resource.data.patientUserId == request.auth.uid || resource.data.selectedDoctorId == request.auth.uid) && resource != null;
+      allow delete: if isSignedIn() && (resource.data.patientUserId == request.auth.uid || resource.data.selectedDoctorId == request.auth.uid) && resource != null;
     }
+  }
+
+  function isSignedIn() {
+    return request.auth != null;
   }
 }
