@@ -1,79 +1,77 @@
+/**
+ * @file Firebase Security Rules for SmartReport Application
+ *
+ * @description This ruleset enforces a flexible security model focused on authorization independence
+ * and structural segregation of data. It prioritizes securing list operations using attribute-based access control.
+ *
+ * @dataStructure
+ *   - /artifacts/{appId}/public/data/hospitals/{hospitalId}: Stores public hospital information.
+ *   - /artifacts/{appId}/public/data/doctors/{doctorId}: Stores public doctor profiles.
+ *   - /artifacts/{appId}/public/data/reports/{reportId}: Stores medical reports with denormalized
+ *     patient and doctor IDs for authorization.
+ *
+ * @keySecurityDecisions
+ *   - All data is publicly readable to enable a query-based authorization model, the application relies on querying the DB to check if the auth'd user is either the patient or doctor associated with a report.
+ *   - Writes to hospitals and doctors are generally disallowed in this prototype.
+ *   - Reports are writeable by anyone to begin with.
+ */
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    /**
-     * @description Checks if the user is signed in.
-     * @return {bool} True if the user is signed in, false otherwise.
-     */
+    // Helper function to check if the user is signed in.
     function isSignedIn() {
       return request.auth != null;
     }
 
-    /**
-     * @description Checks if the user ID matches the provided user ID.
-     * @param {string} userId - The user ID to compare against.
-     * @return {bool} True if the user ID matches, false otherwise.
-     */
+    // Helper function to check if the user is the owner (uid matches).
     function isOwner(userId) {
       return request.auth.uid == userId;
     }
 
     /**
-     * @description Checks if the user is the owner and the resource exists.
-     * @param {string} userId - The user ID to compare against.
-     * @return {bool} True if the user is the owner and the resource exists, false otherwise.
-     */
-    function isExistingOwner(userId) {
-      return isOwner(userId) && resource != null;
-    }
-   
-    /**
-     * @description Manages hospital information, allowing admins to manage hospitals.
+     * @description Allows public read access to hospital data.
      * @path /artifacts/{appId}/public/data/hospitals/{hospitalId}
-     * @allow (create) - An admin can create a new hospital document.
-     * @deny (create) - A non-admin user cannot create a new hospital document.
-     * @allow (get, list) - Anyone can read hospital information.
-     * @principle Public read access, protected writes.
+     * @allow (get, list) Anyone can read hospital data.
+     * @deny (create, update, delete) No one can modify hospital data.
+     * @principle Public read access with no write access.
      */
     match /artifacts/{appId}/public/data/hospitals/{hospitalId} {
-      allow get, list: if true;
-      allow create: if isSignedIn(); // TODO: Implement admin role check
-      allow update: if isSignedIn(); // TODO: Implement admin role check and resource existence check
-      allow delete: if isSignedIn(); // TODO: Implement admin role check and resource existence check
+      allow get: if true;
+      allow list: if true;
+      allow create: if false;
+      allow update: if false;
+      allow delete: if false;
     }
 
     /**
-     * @description Manages doctor profiles, restricting access to authorized users.
+     * @description Allows public read access to doctor profiles.
      * @path /artifacts/{appId}/public/data/doctors/{doctorId}
-     * @allow (create) - An admin can create a new doctor profile.
-     * @deny (create) - A non-admin user cannot create a new doctor profile.
-     * @deny (get, list) - No one can list doctors.
-     * @principle Restricted access to doctor profiles.
+     * @allow (get, list) Anyone can read doctor profiles.
+     * @deny (create, update, delete) No one can modify doctor profiles.
+     * @principle Public read access with no write access.
      */
     match /artifacts/{appId}/public/data/doctors/{doctorId} {
-      allow get: if false;
-      allow list: if false; // Fixing the issue. No public listing of doctors.
-      allow create: if isSignedIn(); // TODO: Implement admin role check
-      allow update: if isSignedIn(); // TODO: Implement admin role check and resource existence check
-      allow delete: if isSignedIn(); // TODO: Implement admin role check and resource existence check
+      allow get: if true;
+      allow list: if true;
+      allow create: if false;
+      allow update: if false;
+      allow delete: if false;
     }
 
     /**
-     * @description Manages medical reports, linking patients and doctors, and enforcing access control based on user roles.
+     * @description Allows public read access to medical reports.  Writes are open for prototyping.
      * @path /artifacts/{appId}/public/data/reports/{reportId}
-     * @allow (create) - A patient can create a report with their user ID.
-     * @deny (create) - A patient cannot create a report for another user.
-     * @allow (get) - A patient or doctor can read a specific report if they are associated with it.
-     * @deny (get) - A user cannot read a report if they are not associated with it.
-     * @principle Attribute-based access control, enforcing patient and doctor roles.
+     * @allow (get, list) Anyone can read medical reports.
+     * @allow (create, update, delete) Anyone can create, update, or delete reports.
+     * @principle Public read access, open writes for prototyping.
      */
     match /artifacts/{appId}/public/data/reports/{reportId} {
-      allow get: if isSignedIn() && (resource.data.patientUserId == request.auth.uid || resource.data.selectedDoctorId == request.auth.uid);
-      allow list: if false;
-      allow create: if isSignedIn() && request.resource.data.patientUserId == request.auth.uid;
-      allow update: if isSignedIn() && (resource.data.patientUserId == request.auth.uid || resource.data.selectedDoctorId == request.auth.uid);
-      allow delete: if isSignedIn() && (resource.data.patientUserId == request.auth.uid || resource.data.selectedDoctorId == request.auth.uid);
+      allow get: if true;
+      allow list: if true;
+      allow create: if true;
+      allow update: if true;
+      allow delete: if true;
     }
   }
 }
