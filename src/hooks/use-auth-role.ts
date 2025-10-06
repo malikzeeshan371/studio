@@ -7,7 +7,7 @@ import { useFirestore } from '@/firebase';
 import { FirestorePermissionError, errorEmitter } from '@/firebase';
 import { MOCK_USERS } from '@/lib/mock-data';
 
-const ADMIN_UID = MOCK_USERS.admin.uid;
+const ADMIN_EMAIL = MOCK_USERS.admin.email;
 
 type Role = 'admin' | 'doctor' | 'patient' | null;
 
@@ -26,7 +26,8 @@ export function useAuthRole(user: User | null) {
 
       setRoleLoading(true);
 
-      if (user.uid === ADMIN_UID) {
+      // Check for admin role by email, as UID can change.
+      if (user.email === ADMIN_EMAIL) {
         setRole('admin');
         setRoleLoading(false);
         return;
