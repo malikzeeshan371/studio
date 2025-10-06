@@ -45,11 +45,11 @@ export default function Home() {
       if (auth && !user && !isUserLoading && !authInitialized) {
         setAuthInitialized(true); 
         try {
-            await signInWithEmailAndPassword(auth, MOCK_USERS.admin.email, 'password');
+            await signInWithEmailAndPassword(auth, MOCK_USERS.admin.email, MOCK_USERS.admin.password);
         } catch (error: any) {
             if (error.code === 'auth/user-not-found' || error.code === 'auth/invalid-credential') {
                 try {
-                    await createUserWithEmailAndPassword(auth, MOCK_USERS.admin.email, 'password');
+                    await createUserWithEmailAndPassword(auth, MOCK_USERS.admin.email, MOCK_USERS.admin.password);
                 } catch (creationError) {
                     console.error("Failed to create admin user:", creationError);
                 }

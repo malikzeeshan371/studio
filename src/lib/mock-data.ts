@@ -7,16 +7,19 @@ export const MOCK_USERS = {
     uid: 'admin-manager-uid-001',
     name: 'Hospital Administrator',
     email: 'admin@hospital.com',
+    password: 'manager-123'
   },
   doctor: {
     uid: 'doc-001-uid',
     name: 'Dr. Sarah Chen',
     email: 'sarah.chen@hospital.com',
+    password: 'password'
   },
   patient: {
     uid: 'patient-001',
     name: 'Zeeshan',
     email: 'zeeshan@example.com',
+    password: 'password'
   },
 };
 

@@ -41,12 +41,12 @@ export function MainLayout({ children, user, role }: MainLayoutProps) {
   const handleSwitchUser = async (role: 'admin' | 'doctor' | 'patient') => {
     const targetUser = MOCK_USERS[role];
     try {
-        await signInWithEmailAndPassword(auth, targetUser.email, 'password');
+        await signInWithEmailAndPassword(auth, targetUser.email, targetUser.password);
         setCurrentUserRole(role);
     } catch (error: any) {
-        if (error.code === 'auth/user-not-found') {
+        if (error.code === 'auth/user-not-found' || error.code === 'auth/invalid-credential') {
             try {
-                await createUserWithEmailAndPassword(auth, targetUser.email, 'password');
+                await createUserWithEmailAndPassword(auth, targetUser.email, targetUser.password);
                 setCurrentUserRole(role);
             } catch (creationError) {
                 console.error(`Failed to create ${role} user:`, creationError);
