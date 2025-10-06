@@ -3,25 +3,12 @@
 import { firebaseConfig } from '@/firebase/config';
 import { initializeApp, getApps, getApp, FirebaseApp } from 'firebase/app';
 import { getAuth } from 'firebase/auth';
-import { getFirestore, enableIndexedDbPersistence } from 'firebase/firestore';
+import { getFirestore } from 'firebase/firestore';
 
 // IMPORTANT: DO NOT MODIFY THIS FUNCTION
 export function initializeFirebase() {
   const app = getOrCreateFirebaseApp();
   const firestore = getFirestore(app);
-
-  // Attempt to enable persistence. This must be done before any other Firestore operation.
-  enableIndexedDbPersistence(firestore).catch((err) => {
-    if (err.code == 'failed-precondition') {
-      // This can happen if multiple tabs are open.
-      console.warn('Firestore persistence failed: multiple tabs open.');
-    } else if (err.code == 'unimplemented') {
-      // The browser doesn't support persistence.
-      console.warn('Firestore persistence not available in this browser.');
-    } else {
-      console.error('Firestore persistence error:', err);
-    }
-  });
   
   return {
     firebaseApp: app,
