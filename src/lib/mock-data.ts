@@ -23,6 +23,31 @@ export const MOCK_USERS = {
   },
 };
 
+export const DOCTOR_CREDENTIALS = [
+  {
+    name: "Habib Ullah",
+    specialty: "Cardiology", 
+    loginId: "habibullah",
+    password: "habibullah1",
+    doctorId: "doc-habib-001",
+    id: "doc-habib-001",
+    hospitalId: "hosp-001",
+    hospitalName: "City General Hospital",
+    bio: "Chief of Cardiology with over 15 years of experience in cardiac surgery and patient care."
+  },
+  {
+    name: "Asad Malik",
+    specialty: "Diabetologist",
+    loginId: "asadmalik", 
+    password: "asadmalik1",
+    doctorId: "doc-asad-001",
+    id: "doc-asad-001",
+    hospitalId: "hosp-002",
+    hospitalName: "Metropolitan Medical Center",
+    bio: "Specializing in diabetes management and endocrinology, with a focus on modern treatment methods."
+  }
+];
+
 
 export const MOCK_HOSPITALS: Hospital[] = [
   {
@@ -37,7 +62,9 @@ export const MOCK_HOSPITALS: Hospital[] = [
   }
 ];
 
+// Combine hardcoded credentials with other mock doctors for a complete list
 export const MOCK_DOCTORS: Doctor[] = [
+  ...DOCTOR_CREDENTIALS,
   {
     id: 'doc-001',
     name: 'Dr. Sarah Chen',
