@@ -9,7 +9,7 @@ import { MainLayout } from '@/components/main-layout';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Loader2 } from 'lucide-react';
 import { MOCK_USERS } from '@/lib/mock-data';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { signInWithEmailAndPassword, createUserWithEmailAndPassword } from 'firebase/auth';
 
 function DashboardSkeleton() {
@@ -38,12 +38,13 @@ export default function Home() {
   const auth = useAuth();
   const { user, isUserLoading } = useUser();
   const { role, isRoleLoading } = useAuthRole(user);
-  const [authInitialized, setAuthInitialized] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
+  const authAttempted = useRef(false);
 
   useEffect(() => {
     const initialAuth = async () => {
-      if (auth && !user && !isUserLoading && !authInitialized) {
-        setAuthInitialized(true); 
+      if (auth && !user && !isUserLoading && !authAttempted.current) {
+        authAttempted.current = true;
         try {
             await signInWithEmailAndPassword(auth, MOCK_USERS.admin.email, MOCK_USERS.admin.password);
         } catch (error: any) {
@@ -60,10 +61,17 @@ export default function Home() {
       }
     };
     initialAuth();
-  }, [auth, user, isUserLoading, authInitialized]);
+  }, [auth, user, isUserLoading]);
+
+  useEffect(() => {
+    if (!isUserLoading && !isRoleLoading) {
+      setIsLoading(false);
+    }
+  }, [isUserLoading, isRoleLoading]);
+
 
   const renderContent = () => {
-    if (isUserLoading || isRoleLoading || !user) {
+    if (!user) {
       return <DashboardSkeleton />;
     }
 
@@ -80,7 +88,7 @@ export default function Home() {
     }
   };
 
-  if (isUserLoading || isRoleLoading || !authInitialized) {
+  if (isLoading) {
     return <LoadingScreen />;
   }
 
